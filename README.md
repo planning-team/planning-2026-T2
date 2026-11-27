@@ -23,9 +23,9 @@ This repository includes all material used during the course: seminars and probl
 | 20-11-2026 | [L05: Discrete Optimal Planning]()       |
 | 25-11-2026 | [L06: Optimal Control and Planning]()    |
 | 27-11-2026 | [L07: Markov Decision Process]()         |
-| 2-12-2026  | [L08: TBD]()       |
-| 4-12-2026  | [L09: TBD]()                              |
-| 9-12-2026  | [L10: TBD]()                              |
+| 2-12-2026  | [L08: Imitation Learning]()              |
+| 4-12-2026  | [L09: Reinforcement Learning]()          |
+| 9-12-2026  | [L10: Decision Making and Games]()       |
 | 16-12-2026 | Final Project Presentation               |
 
 ## Important Deadlines
@@ -35,7 +35,7 @@ Deadline dates for submitting problem sets, in the folder `PS*`:
 
 - PS1: Discrete planning (15-November-2026)
 - PS2: Sampling-based planning (29-November-2026)
-- PS3: TBD (6-December-2026)
+- PS3: Imitation Learning (8-December-2026)
 
  
 ## Final Course Project
