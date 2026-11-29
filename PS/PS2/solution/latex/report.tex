@@ -1,0 +1,514 @@
+\ifdefined\pdfminorversion\pdfminorversion=7\relax\fi
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,xcolor,float,pdfpages}
+\usepackage[font=small]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,hypertexnames=false]{hyperref}
+
+\graphicspath{{figures/}}
+\setlength{\emergencystretch}{2.5em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\intextsep}{7pt}
+\newcommand{\degree}{\ensuremath{{}^{\circ}}}
+
+\title{\vspace{-12mm}
+  Planning Algorithms in AI\\[2mm]
+  \Large Problem Set 2 --- Sampling-based Planning}
+\author{Gleb Kirillov\\ \small Instructor: Gonzalo Ferrer}
+\date{\textbf{Date:} 29.11.2026}
+
+\newcommand{\excerpt}[2]{%
+  \smallskip\noindent
+  \fcolorbox{black!35}{black!4}{%
+    \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+    \small\textbf{#1}\par #2
+    \end{minipage}}%
+  \par\smallskip}
+\newcommand{\quoted}[1]{\textquotedblleft#1\textquotedblright}
+\newcommand{\plate}[4][\linewidth]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=#1]{#2}
+    \caption{#3}\label{#4}
+  \end{figure}}
+\newcommand{\question}[1]{\par\smallskip\textbf{#1}\par}
+
+\begin{document}
+
+\maketitle
+
+\section{Task 1. Visualization}
+
+\subsection{1A. Start and goal configurations}
+
+\excerpt{Assignment excerpt, p.~2}{%
+  \quoted{Visualize the manipulator in the start state and target state.}}
+
+The 4R manipulator has four unit-length links and a fixed base at \((0,0)\).
+A configuration \(q=(\theta_1,\theta_2,\theta_3,\theta_4)\) stores relative
+joint angles in degrees. Link \(k\) points in the direction
+\(\theta_1+\cdots+\theta_k\), with \(-180^\circ\) and \(180^\circ\)
+representing the same orientation.
+
+\plate[0.60\linewidth]{start-goal.png}{Start and goal poses. The cross marks
+the base, the arrowhead marks the tip, and the filled circles are obstacles.}{fig:start-goal}
+
+\question{How does this space differ from PS1?}
+PS1 used four rod footprints separated by \(45^\circ\) and could tabulate
+collisions on a finite grid. Here the space is \((S^1)^4\). Even a hypothetical
+\(1^\circ\) grid would contain \(360^4=16{,}796{,}160{,}000\) configurations.
+RRT samples arbitrary angles and checks the motions it proposes.
+
+\subsection{1B. Four random configurations}
+
+\excerpt{Assignment excerpt, p.~2}{%
+  \quoted{Visualize the manipulator in 4 random orientations that include both
+  colliding and non-colliding configurations.}}
+
+With seed 14, the first two free poses return \texttt{False} and the first two
+colliding poses return \texttt{True} from
+\texttt{ManipulatorEnv.check\_collision}. The checker tests entire links against
+expanded obstacle circles, and the model allows links to cross each other.
+
+\plate[0.64\linewidth]{random-poses.png}{Two free and two colliding poses
+selected from uniform angle samples.}{fig:random-poses}
+
+\section{Task 2. Rapidly-exploring Random Trees (RRT)}
+
+\subsection{2A. Collision checking along an edge}
+
+\excerpt{Assignment excerpts, p.~2}{%
+  \quoted{Implement a collision check between any two configurations.}\par
+  \quoted{Choose a sequence of some size and comment your choice.}}
+
+\question{How are the intermediate poses chosen?}
+The supplied \texttt{angle\_difference} gives the shortest signed rotation
+\(\Delta_i\) for each joint. For instance, \(179^\circ\) to \(-179^\circ\)
+is a rotation of \(+2^\circ\). With resolution \(h=1^\circ\), the number of
+intervals is
+\begin{equation}
+m=\max\!\left(1,\left\lceil\frac{\max_i|\Delta_i|}{h}\right\rceil\right).
+\label{eq:intervals}
+\end{equation}
+The \texttt{angle\_linspace} routine returns \(m+1\) poses, including both
+endpoints. A full \(10^\circ\) branch gives 11 poses.
+
+\question{How is a pose checked?}
+As in Seminar 2, Task 2, the test measures the distance from the center of
+a circular obstacle to a link segment. Project the center onto the line
+through the link. Use the projection if it lies on the segment. Otherwise,
+use the nearer endpoint. The pose collides if any of these distances is at
+most the obstacle radius plus the safety margin. A sampled collision
+rejects the edge.
+
+\clearpage
+\subsubsection*{Collision-check examples}
+
+The two examples draw random starting poses and increments of at most
+\(30^\circ\) per joint. The free edge has 21 free samples. In the second
+example, both endpoints are free and 14 of the 26 sampled poses collide.
+
+\plate[0.97\linewidth]{free-edge.png}{A free motion. Each dot is one checked pose
+at the indicated fraction of the motion. Outlined dots mark the pictured poses.}{fig:free-edge}
+\plate[0.97\linewidth]{blocked-edge.png}{Free endpoints with a collision between
+them. Red dots mark colliding poses. Dashed circles show the obstacle boundaries
+used for collision checking.}{fig:blocked-edge}
+
+\clearpage
+\subsection{2B. RRT with angular \texorpdfstring{\(L_1\)}{L1} distance and a \texorpdfstring{\(10^\circ\)}{10-degree} step}
+\label{sec:rrt}
+
+\excerpt{Assignment excerpts, p.~3}{%
+  \quoted{You need to implement the RRT algorithm for agent in continuous domain.}\par
+  \quoted{For searching nearest pose use L1 distance between two configuration vectors.}}
+
+Start at \(q_S=(0,0,0,0)\). Each iteration samples the goal
+\(q_G=(-180,-60,72,-60)\) with probability \(0.10\) and otherwise samples
+uniform angles. The nearest node minimizes
+\begin{equation}
+d_w(q_1,q_2)=\sum_{i=1}^{4} w_i|\Delta_i(q_1,q_2)|,
+\qquad w=(1,1,1,1)
+\label{eq:distance}
+\end{equation}
+for the baseline run. If the largest joint rotation exceeds \(10^\circ\),
+scale all rotations by the same factor until the largest reaches that
+limit. Insert the new pose and its parent if the edge is clear. Once an
+extension reaches the goal, follow parent indices back to the root.
+
+\subsubsection*{Faster collision checks and nearest-node queries}
+
+Numba's \texttt{@njit} compiles the numerical loops for point-to-segment
+clearance, edge sampling and scanning the newest nodes. The compiled
+edge check uses the same \(1^\circ\) rule and stops at the first collision.
+The notebook compares its decisions with the supplied checker on random
+poses and example edges. For the nearest-node search, the periodic index
+covers older nodes and a direct scan covers the rest. Each weighted
+coordinate has period \(360w_i\). A rejected extension toward the goal
+can be reused when a later goal sample selects the same parent.
+
+\subsubsection*{Clearance between samples}
+
+Suppose a point on a link can travel at most \(0.10\) units between two
+samples, and both endpoint gaps are \(0.06\). Hitting an obstacle and clearing
+it again would require at least \(0.12\) units of motion. For joint rotations
+\(\delta_i\) in degrees across an interval, a bound on the travel of any
+point on a link is
+\begin{equation}
+B=\frac{\pi}{180}\sum_{i=1}^{4}(5-i)|\delta_i|.
+\label{eq:clearance}
+\end{equation}
+The factor \(5-i\) bounds how far a downstream point can be from joint \(i\).
+If the endpoint gaps sum to more than \(B\), the interval is clear.
+Checks start at \(0.1^\circ\) and refine intervals as needed.
+All baseline edges passed this check. The smallest sampled gap was
+\(0.01828\) workspace units.
+
+\plate[0.91\linewidth]{baseline-path.png}{Baseline route. The left panel follows
+the end effector. The right panel shows unwrapped joint angles along the path.}{fig:baseline-path}
+
+\clearpage
+\subsubsection*{Manipulator motion and tree growth}
+
+The provided \texttt{animate\_plan} exports the baseline route to
+\texttt{solve\_4R.mp4}. After each render, the updated
+\texttt{video\_util.py} reapplies equal spatial scales and fixed limits
+\([-4.2,4.2]\) on both axes. Interpolation limits rotation between video frames
+to \(5^\circ\) per joint. The video has 157 frames at 10 frames per second.
+
+\plate[0.86\linewidth]{baseline-motion.png}{Start, middle and final frames of
+the baseline motion.}{fig:baseline-motion}
+
+The RRT animation projects the search onto \((\theta_1,\theta_2)\) and
+\((\theta_3,\theta_4)\). Each pair lies on a torus, displayed as a square with
+opposite sides identified. Stars mark samples, rings mark the nearest
+nodes in four dimensions, and green and red segments mark accepted and
+rejected extensions. The path is traced from goal to start. The run drew
+3,176 samples, accepted 977 extensions, and rejected 2,199 for collision.
+
+\plate[0.57\linewidth]{rrt-tree.png}{Final frame of the RRT animation, with the
+recovered path in both angular projections.}{fig:rrt-tree}
+
+\subsection{2C. Visited states, trajectory size, and optimality}
+
+\excerpt{Assignment excerpt, p.~3}{%
+  \quoted{Comment on how many states have been visited? What is the final
+  trajectory size? Can you comment on the optimality of the plan?}}
+
+A visited state is a node inserted into the tree, including start and goal.
+Path size counts waypoints before video interpolation. The cost sums
+absolute shortest rotations over every edge and all four joints,
+\begin{equation}
+C(q_0,\ldots,q_k)=\sum_{j=1}^{k}\sum_{i=1}^{4}
+|\Delta_i(q_j,q_{j-1})|.
+\label{eq:cost}
+\end{equation}
+
+\clearpage
+\question{How large is the tree and the route, and is the route optimal?}
+
+The seed-3 run in the animation visited 978 states in 3,176 iterations.
+It returned 79 waypoints with a cost of \(1{,}599.1^\circ\).
+Seed 0 produced a verified path with a smaller cost of \(1{,}500.7^\circ\).
+The RRT implementation stops at the first feasible path. Under standard
+assumptions RRT is probabilistically complete, while the notebook gives
+RRT* as the variant with an asymptotic optimality guarantee.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rrrrr}
+\toprule
+Seed & Iterations & Tree nodes & Waypoints & Cost (\degree)\\
+\midrule
+0 & 2,845 & 938 & 73 & 1,500.7\\
+1 & 14,613 & 5,247 & 78 & 1,620.7\\
+2 & 19,764 & 7,523 & 94 & 1,938.3\\
+3 & 3,176 & 978 & 79 & 1,599.1\\
+4 & 6,585 & 2,257 & 85 & 1,623.1\\
+5 & 18,034 & 6,383 & 80 & 1,636.5\\
+6 & 10,145 & 3,041 & 93 & 1,810.5\\
+7 & 13,017 & 4,559 & 92 & 1,837.6\\
+8 & 27,148 & 10,111 & 93 & 1,818.3\\
+9 & 10,875 & 3,678 & 86 & 1,695.3\\
+\bottomrule
+\end{tabular}
+\caption{Equal-weight RRT with a \(10^\circ\) branch cap and a budget of
+120,000 iterations per seed. All ten runs reached the goal.}
+\label{tab:baseline}
+\end{table}
+
+\subsection{2D. Giving some joints more weight}
+
+\excerpt{Assignment excerpt, p.~3}{%
+  \quoted{Try to change weight of rotation in calculation of distance
+  between two agent positions.}}
+
+Compare equal weights \((1,1,1,1)\), larger weights near the base
+\((4,2,1,1)\), larger weights near the tip \((1,1,2,4)\), and more freedom
+in joints 2 and 3 with \((2,1,1,2)\). The weights affect the nearest-node
+distance in Equation~\eqref{eq:distance}. The branch cap stays at
+\(10^\circ\), checks stay at \(1^\circ\), and every route is evaluated
+with the same unweighted cost in Equation~\eqref{eq:cost}.
+
+Changing a base angle changes the direction of each downstream link.
+Larger base weights prioritize nodes whose base angles already resemble
+the sample. The tip-weighted setting reverses this preference.
+For a node A differing from the sample by \(10^\circ\) at joint 1 and a
+node B differing by \(20^\circ\) at joint 4, equal weights choose A
+(\(10\) against \(20\)), base weights choose B (\(40\) against \(20\)), and
+tip weights choose A (\(10\) against \(80\)).
+
+\clearpage
+\subsubsection*{Paired results across ten seeds}
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+& \multicolumn{4}{c}{Reached by iteration budget}
+& \multicolumn{3}{c}{Median over successful runs}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+Weights & 12,000 & 30,000 & 60,000 & 120,000 & Iterations & Waypoints & Cost (\degree)\\
+\midrule
+Equal & 5/10 & 10/10 & 10/10 & 10/10 & 11,946.0 & 85.5 & 1,665.9\\
+Base & 3/10 & 7/10 & 10/10 & 10/10 & 20,502.5 & 86.5 & 1,788.7\\
+Tip & 1/10 & 5/10 & 8/10 & 10/10 & 25,662.0 & 98.5 & 1,989.0\\
+Middle joints & 4/10 & 9/10 & 10/10 & 10/10 & 13,510.0 & 78.5 & 1,554.9\\
+\bottomrule
+\end{tabular}
+\caption{Search success and path metrics for the four weight settings.}
+\label{tab:weight-settings}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Weights & Median iteration change & Median cost change (\degree) & Shorter seeds\\
+\midrule
+Base & \(+8{,}080.0\) & \(+86.7\) & 4/10\\
+Tip & \(+15{,}998.0\) & \(+276.8\) & 2/10\\
+Middle joints & \(-4{,}079.0\) & \(-199.3\) & 7/10\\
+\bottomrule
+\end{tabular}
+\caption{Changes from equal weights, paired by seed before taking medians.}
+\label{tab:paired-weights}
+\end{table}
+
+All four settings reached the goal on all ten seeds by 120,000 iterations.
+At 12,000 iterations, larger base weights had solved only three seeds, with
+median cost \(1{,}425.1^\circ\). Equal weights had solved five, with median
+cost \(1{,}623.1^\circ\). The full paired results in
+Table~\ref{tab:paired-weights} account for the later solutions.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Weights & Iterations & Waypoints & \(\theta_1\) (\degree) & \(\theta_2\) (\degree)
+& \(\theta_3\) (\degree) & \(\theta_4\) (\degree) & Cost (\degree)\\
+\midrule
+Equal & 3,176 & 79 & 357.1 & 411.4 & 420.5 & 410.2 & 1,599.1\\
+Base & 32,005 & 94 & 282.1 & 391.0 & 613.8 & 594.2 & 1,881.1\\
+Tip & 10,886 & 107 & 595.2 & 637.5 & 542.6 & 333.9 & 2,109.3\\
+\bottomrule
+\end{tabular}
+\caption{Absolute joint travel for the three seed-3 routes in
+Figure~\ref{fig:weight-routes}.}
+\label{tab:seed3-weights}
+\end{table}
+
+On seed 3, larger base weights reduced rotation of joint 1 from
+\(357.1^\circ\) to \(282.1^\circ\). The extra rotation at joints 3 and 4
+raised the total cost. Larger tip weights reduced travel of joint 4 while
+the other three joints rotated farther. The weights select the next node
+to extend, and the search stops at the first route to the goal.
+
+\plate[0.88\linewidth]{weight-routes-seed-3.png}{A frame from the equal-, base-
+and tip-weighted route comparison, using the same seed, start, and goal.}{fig:weight-routes}
+
+\clearpage
+\subsubsection*{More freedom in joints 2 and 3}
+
+With \((2,1,1,2)\), a difference of one degree at joint 1 or 4 contributes
+twice as much to the nearest-node distance as the same difference at joint
+2 or 3. For example, equal weights choose a node \(8^\circ\) away at joint 1
+over a node \(10^\circ\) away at joint 2. The new weights reverse that
+choice (\(16\) against \(10\)), so the extension in this example rotates
+joint 2.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{rrrrr}
+\toprule
+Seed & Equal share (\%) & New share (\%) & Share change (pp) & Cost change (\degree)\\
+\midrule
+0 & 57.3 & 64.4 & \(+7.1\) & \(+310.9\)\\
+1 & 49.6 & 61.1 & \(+11.5\) & \(-110.9\)\\
+2 & 49.0 & 58.5 & \(+9.4\) & \(-376.1\)\\
+3 & 52.0 & 62.5 & \(+10.5\) & \(+524.9\)\\
+4 & 50.0 & 63.4 & \(+13.5\) & \(-242.5\)\\
+5 & 49.7 & 60.3 & \(+10.6\) & \(-156.1\)\\
+6 & 52.1 & 61.0 & \(+8.9\) & \(+79.8\)\\
+7 & 50.8 & 62.2 & \(+11.4\) & \(-276.0\)\\
+8 & 53.1 & 61.1 & \(+8.0\) & \(-270.1\)\\
+9 & 53.1 & 64.0 & \(+10.8\) & \(-285.3\)\\
+\bottomrule
+\end{tabular}
+\caption{Share of total rotation contributed by joints 2 and 3, and change
+in total unweighted cost relative to equal weights.}
+\label{tab:middle-weights}
+\end{table}
+
+The share of rotation in joints 2 and 3 increased on all ten seeds, with
+a median paired gain of 10.5 percentage points. Total cost fell on
+7 of 10 seeds. Mean cost fell from \(1{,}708.0^\circ\) to
+\(1{,}627.9^\circ\), and median cost from \(1{,}665.9^\circ\) to
+\(1{,}554.9^\circ\). These are costs under Equation~\eqref{eq:cost}, with
+one degree counting equally for every joint.
+
+\plate[0.81\linewidth]{middle-joint-routes.png}{Seed 4, selected near the median
+cost change. The middle-joint share rises from 50.0\% to 63.4\%, while total
+rotation falls from \(1{,}623.1^\circ\) to \(1{,}380.5^\circ\).}{fig:middle-routes}
+
+\clearpage
+\subsection{2E. Changing the branch step}
+\label{sec:steps}
+
+\excerpt{Assignment excerpt, p.~3}{%
+  \quoted{Try to change step size used for RRT branches. Comment on the results.}}
+
+Compare \(5^\circ\), \(10^\circ\), and \(20^\circ\) caps using equal weights,
+the same seeds and collision checks spaced at most \(1^\circ\) apart.
+An iteration draws one target sample. Along a proposed edge, intermediate
+poses checked for collision are counted separately.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+& \multicolumn{4}{c}{Reached by iteration budget}
+& \multicolumn{3}{c}{Median over successful runs}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+Step & 12,000 & 30,000 & 60,000 & 120,000 & Iterations & Waypoints & Cost (\degree)\\
+\midrule
+\(5^\circ\) & 1/10 & 7/10 & 10/10 & 10/10 & 21,696.5 & 155.0 & 1,552.6\\
+\(10^\circ\) & 5/10 & 10/10 & 10/10 & 10/10 & 11,946.0 & 85.5 & 1,665.9\\
+\(20^\circ\) & 9/10 & 9/10 & 10/10 & 10/10 & 7,717.5 & 41.0 & 1,570.7\\
+\bottomrule
+\end{tabular}
+\caption{Search success and path metrics for the three branch caps.}
+\label{tab:step-settings}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Step & Median iteration change & Median cost change (\degree) & Shorter seeds\\
+\midrule
+\(5^\circ\) & \(+11{,}001.5\) & \(-115.7\) & 6/10\\
+\(20^\circ\) & \(-6{,}440.5\) & \(-220.4\) & 7/10\\
+\bottomrule
+\end{tabular}
+\caption{Changes from \(10^\circ\), paired by seed before taking medians.}
+\label{tab:paired-steps}
+\end{table}
+
+\plate[0.98\linewidth]{branch-step-results.png}{Runs reaching the goal by
+each iteration budget and within-seed cost changes relative to \(10^\circ\).}{fig:step-results}
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrr}
+\toprule
+Step & Median rejected for collision & Median checks per iteration & Median checks per run\\
+\midrule
+\(5^\circ\) & 60.1\% & 4.0 & 85,810.5\\
+\(10^\circ\) & 65.4\% & 6.5 & 78,294.0\\
+\(20^\circ\) & 73.0\% & 10.7 & 82,493.5\\
+\bottomrule
+\end{tabular}
+\caption{Collision rejections and pose checks. Cached collision outcomes
+count as rejections without triggering another pose check.}
+\label{tab:step-collisions}
+\end{table}
+
+\clearpage
+\subsubsection*{Comparing the routes on seed 8}
+
+\plate[0.94\linewidth]{branch-step-routes.png}{A frame from the equal-weight
+route comparison at three branch caps. Each panel reports total rotation,
+waypoints, and the number of target samples.}{fig:step-routes}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+Step & Target samples & Collision rejections & Pose checks & Waypoints\\
+\midrule
+\(5^\circ\) & 16,690 & 9,892 & 66,915 & 129\\
+\(10^\circ\) & 27,148 & 17,038 & 182,667 & 93\\
+\(20^\circ\) & 54,004 & 39,633 & 527,986 & 40\\
+\bottomrule
+\end{tabular}
+\caption{Search effort and trajectory size for seed 8.}
+\label{tab:seed8}
+\end{table}
+
+At \(5^\circ\), just one run solved by 12,000 iterations, and all ten solved
+by 60,000. The \(5^\circ\) cap took more iterations than \(10^\circ\) in the
+paired median while reducing cost on six seeds. At \(20^\circ\), the
+median path had 41 waypoints compared with 85.5 at \(10^\circ\), and the
+median paired cost was \(220.4^\circ\) lower. A longer edge can avoid some
+direction changes in angle space. Subdividing the same straight edge
+preserves its cost.
+
+The median paired iteration count was lower at \(20^\circ\). Seed 8 shows the other outcome, with 54,004 target samples
+at \(20^\circ\) against 27,148 at \(10^\circ\). Longer proposals sweep a
+larger angular interval. The median collision rejection rate and the
+median number of pose checks per iteration both rose at \(20^\circ\).
+The interval check in Equation~\eqref{eq:clearance} certified the edges of
+all 60 successful runs, with the equal-weight \(10^\circ\) runs counted once.
+
+\clearpage
+\section{Conclusion}
+
+Vanilla RRT returns the first feasible path it finds, with no guarantee of
+optimality. Its sampling choices and parameters steer the search toward
+different motions, and the cost varies across runs.
+
+\textbf{Joint weights.} The animations suggested that the middle joints were
+important to the motion. Weights \((2,1,1,2)\) increased their share of
+rotation on every tested seed. Under the same unweighted cost, both mean
+and median cost fell, and seven of ten routes were shorter.
+
+\textbf{Branch step.} A \(5^\circ\) cap gives finer local extensions and
+produced more waypoints. A \(20^\circ\) cap reaches farther in a single
+extension and produced fewer waypoints, often reducing total rotation
+compared with \(10^\circ\). The longer proposals were rejected more often
+and required more collision checks per iteration. The configuration space stays
+four-dimensional. Interpolation fills in poses along accepted edges, and
+direct connections can remove direction changes that add rotation.
+
+\section*{Code availability}
+The notebook, report source, and animations are in
+\texttt{PS/PS2/solution} on the local \texttt{ps2} branch of the
+\href{https://github.com/glebuben/planning-2026-T2}{planning-2026-T2 repository}.
+
+\section*{AI usage acknowledgement}
+ChatGPT was used to develop and debug the RRT implementation and experiments,
+generate figures and animations, and draft and revise this report.
+
+\clearpage
+\phantomsection
+\pdfbookmark[0]{Appendix A. Original problem set}{assignment}
+\includepdf[pages=-,pagecommand={\thispagestyle{empty}}]{../../ps2.pdf}
+
+\end{document}

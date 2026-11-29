@@ -21,6 +21,7 @@ Thumbs.db
 # Submission archives
 *.zip
 *.tar.gz
+*submission/
 
 # LaTeX build artifacts
 *.aux

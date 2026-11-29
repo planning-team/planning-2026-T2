@@ -9,6 +9,7 @@ description = "Planning course assignments."
 requires-python = ">=3.8"
 dependencies = [
     "numpy",
+    "numba",
     "scipy",
     "matplotlib",
     "opencv-python",
